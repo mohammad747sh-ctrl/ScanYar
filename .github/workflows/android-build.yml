@@ -31,32 +31,27 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Fix JVM Target in app/build.gradle.kts
+      - name: Fix JVM Target
         run: |
           FILE="ScanYar-Android/app/build.gradle.kts"
-          
           echo "===== Before fix ====="
           cat "$FILE"
           
-          # اضافه کردن تنظیمات JVM Target داخل بلاک android
-          # چون فایل از نوع .kts هست، باید با دقت اضافه کنیم
-          
-          python3 - << 'EOF'
+          python3 << 'EOF'
           with open("ScanYar-Android/app/build.gradle.kts", "r") as f:
               content = f.read()
-          
-          # اگر قبلاً compileOptions وجود نداره، اضافه‌اش می‌کنیم
+
           if "compileOptions" not in content:
-              old = """    defaultConfig {
+              old = '''    defaultConfig {
           applicationId = "ir.scanyar.app"
           minSdk = 26
           targetSdk = 35
           versionCode = 1
           versionName = "1.0.0"
       }
-  }"""
-              
-              new = """    defaultConfig {
+  }'''
+
+              new = '''    defaultConfig {
           applicationId = "ir.scanyar.app"
           minSdk = 26
           targetSdk = 35
@@ -72,47 +67,10 @@ jobs:
       kotlinOptions {
           jvmTarget = "17"
       }
-  }"""
-              
+  }'''
+
               content = content.replace(old, new)
-              
+
               with open("ScanYar-Android/app/build.gradle.kts", "w") as f:
                   f.write(content)
-              print("Successfully patched app/build.gradle.kts")
-          else:
-              print("compileOptions already exists")
-          EOF
-          
-          echo ""
-          echo "===== After fix ====="
-          cat "$FILE"
-
-      - name: Download OCR models
-        run: |
-          mkdir -p ScanYar-Android/app/src/main/assets/tessdata
-          curl -fL --retry 4 \
-            https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata \
-            -o ScanYar-Android/app/src/main/assets/tessdata/fas.traineddata
-          curl -fL --retry 4 \
-            https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata \
-            -o ScanYar-Android/app/src/main/assets/tessdata/eng.traineddata
-          ls -lh ScanYar-Android/app/src/main/assets/tessdata/
-
-      - name: Make gradlew executable
-        run: |
-          cd ScanYar-Android
-          chmod +x gradlew || true
-
-      - name: Build Debug APK
-        run: |
-          cd ScanYar-Android
-          ./gradlew --no-daemon assembleDebug --stacktrace
-
-      - name: Upload APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ScanYar-APK
-          path: ScanYar-Android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+              print("Successfully patched!")
