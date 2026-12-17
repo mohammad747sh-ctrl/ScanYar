@@ -14,11 +14,9 @@ jobs:
 
       - name: Extract project
         run: |
-          echo "Extracting project..."
           unzip -o ScanYar-CloudBuild-Phone.zip
-          echo "---- Project structure ----"
-          find . -maxdepth 3 -type d
-          echo "---------------------------"
+          echo "---- Structure ----"
+          find . -maxdepth 4 -type d | head -30
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -29,85 +27,54 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK licenses
+      - name: Accept licenses
         run: |
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Find project directory
-        id: find_project
+        id: proj
         run: |
-          # پیدا کردن پوشه‌ای که gradlew یا build.gradle داره
-          PROJECT_DIR=$(find . -name "gradlew" -o -name "build.gradle" -o -name "build.gradle.kts" | head -1 | xargs dirname)
-          if [ -z "$PROJECT_DIR" ]; then
-            PROJECT_DIR=$(find . -type d -name "ScanYar*" | head -1)
+          # پیدا کردن پوشه اصلی پروژه
+          if [ -d "ScanYar-Android" ]; then
+            echo "dir=ScanYar-Android" >> $GITHUB_OUTPUT
+          else
+            DIR=$(find . -name "gradlew" | head -1 | xargs dirname)
+            echo "dir=$DIR" >> $GITHUB_OUTPUT
           fi
-          echo "Project directory: $PROJECT_DIR"
-          echo "dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
-          ls -la "$PROJECT_DIR"
+          echo "Project dir: ${{ steps.proj.outputs.dir }}"
 
-      - name: Download Tesseract OCR models
+      - name: Download OCR models
         run: |
-          PROJECT_DIR="${{ steps.find_project.outputs.dir }}"
-          mkdir -p "$PROJECT_DIR/app/src/main/assets/tessdata"
-          curl -fL --retry 5 --retry-delay 8 \
+          DIR="${{ steps.proj.outputs.dir }}"
+          mkdir -p "$DIR/app/src/main/assets/tessdata"
+          curl -fL --retry 4 \
             https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata \
-            -o "$PROJECT_DIR/app/src/main/assets/tessdata/fas.traineddata"
-          curl -fL --retry 5 --retry-delay 8 \
+            -o "$DIR/app/src/main/assets/tessdata/fas.traineddata"
+          curl -fL --retry 4 \
             https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata \
-            -o "$PROJECT_DIR/app/src/main/assets/tessdata/eng.traineddata"
-          ls -lh "$PROJECT_DIR/app/src/main/assets/tessdata/"
+            -o "$DIR/app/src/main/assets/tessdata/eng.traineddata"
 
-      - name: Fix JVM Target + gradle.properties
+      - name: Force JVM Target 17 (Fix the error)
         run: |
-          PROJECT_DIR="${{ steps.find_project.outputs.dir }}"
-          cd "$PROJECT_DIR"
+          DIR="${{ steps.proj.outputs.dir }}"
+          cd "$DIR"
           
-          # اضافه کردن تنظیمات برای حل مشکل JVM Target
+          echo "=== Fixing JVM Target ==="
+          
+          # ۱. اضافه کردن به gradle.properties
           echo "" >> gradle.properties
           echo "kotlin.jvm.target.validation.mode=warning" >> gradle.properties
-          echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" >> gradle.properties
+          echo "org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" >> gradle.properties
           
-          # اگر فایل build.gradle وجود داره، سعی می‌کنیم target رو هماهنگ کنیم
+          # ۲. اگر app/build.gradle وجود داره، target رو تغییر بده
           if [ -f "app/build.gradle" ]; then
-            echo "Found app/build.gradle - trying to fix java/kotlin target"
-          fi
-          
-          cat gradle.properties
-
-      - name: Grant execute permission for gradlew
-        run: |
-          PROJECT_DIR="${{ steps.find_project.outputs.dir }}"
-          cd "$PROJECT_DIR"
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            echo "Using gradlew"
-          else
-            echo "gradlew not found"
-          fi
-
-      - name: Build Debug APK
-        run: |
-          PROJECT_DIR="${{ steps.find_project.outputs.dir }}"
-          cd "$PROJECT_DIR"
-          
-          if [ -f "./gradlew" ]; then
-            ./gradlew --no-daemon \
-              -Pkotlin.jvm.target.validation.mode=warning \
-              -Dkotlin.jvm.target.validation.mode=warning \
-              assembleDebug --stacktrace --info
-          else
-            gradle --no-daemon \
-              -Pkotlin.jvm.target.validation.mode=warning \
-              assembleDebug --stacktrace
-          fi
-
-      - name: Upload APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ScanYar-APK
-          path: |
-            **/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+            echo "Patching app/build.gradle ..."
+            
+            # حذف تنظیمات قدیمی jvmTarget اگر وجود داشته باشه
+            sed -i '/jvmTarget/d' app/build.gradle || true
+            sed -i '/sourceCompatibility/d' app/build.gradle || true
+            sed -i '/targetCompatibility/d' app/build.gradle || true
+            
+            # اضافه کردن تنظیمات جدید در انتهای فایل
+            cat >> app/build.gradle << 'EOF'
