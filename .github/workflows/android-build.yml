@@ -1,3 +1,4 @@
+
 name: Build ScanYar APK
 
 on:
@@ -6,6 +7,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -20,16 +22,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: false
 
       - name: Download OCR models
         run: |
           cd ScanYar-Android
           mkdir -p app/src/main/assets/tessdata
-          curl -fL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata -o app/src/main/assets/tessdata/fas.traineddata
-          curl -fL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata -o app/src/main/assets/tessdata/eng.traineddata
+          curl -fL --retry 5 --retry-delay 15 --retry-all-errors https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata -o app/src/main/assets/tessdata/fas.traineddata
+          curl -fL --retry 5 --retry-delay 15 --retry-all-errors https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata -o app/src/main/assets/tessdata/eng.traineddata
 
-      - name: Build APK
-        run: cd ScanYar-Android && gradle assembleDebug
+      - name: Build APK with retries
+        run: |
+          cd ScanYar-Android
+          for attempt in 1 2 3 4; do
+            echo "Build attempt $attempt"
+            if gradle --no-daemon assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              sleep $((attempt * 45))
+            fi
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
