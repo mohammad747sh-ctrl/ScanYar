@@ -9,68 +9,55 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Extract project
-        run: |
-          unzip -o ScanYar-CloudBuild-Phone.zip
-          echo "Project extracted."
+        run: unzip -o ScanYar-CloudBuild-Phone.zip
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
       - name: Accept licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Create init script to force JVM 17
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          cat > force-jvm.gradle << 'EOF'
+          allprojects {
+            tasks.withType(JavaCompile).configureEach {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+            }
+            tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                jvmTarget = "17"
+              }
+            }
+          }
+          EOF
 
-      - name: Fix JVM Target
+      - name: Download OCR models
         run: |
-          FILE="ScanYar-Android/app/build.gradle.kts"
-          echo "===== Before fix ====="
-          cat "$FILE"
-          
-          python3 << 'EOF'
-          with open("ScanYar-Android/app/build.gradle.kts", "r") as f:
-              content = f.read()
+          mkdir -p ScanYar-Android/app/src/main/assets/tessdata
+          curl -fL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata -o ScanYar-Android/app/src/main/assets/tessdata/fas.traineddata
+          curl -fL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata -o ScanYar-Android/app/src/main/assets/tessdata/eng.traineddata
 
-          if "compileOptions" not in content:
-              old = '''    defaultConfig {
-          applicationId = "ir.scanyar.app"
-          minSdk = 26
-          targetSdk = 35
-          versionCode = 1
-          versionName = "1.0.0"
-      }
-  }'''
+      - name: Build APK
+        run: |
+          cd ScanYar-Android
+          chmod +x gradlew
+          ./gradlew --init-script $GITHUB_WORKSPACE/force-jvm.gradle assembleDebug --stacktrace
 
-              new = '''    defaultConfig {
-          applicationId = "ir.scanyar.app"
-          minSdk = 26
-          targetSdk = 35
-          versionCode = 1
-          versionName = "1.0.0"
-      }
-      
-      compileOptions {
-          sourceCompatibility = JavaVersion.VERSION_17
-          targetCompatibility = JavaVersion.VERSION_17
-      }
-      
-      kotlinOptions {
-          jvmTarget = "17"
-      }
-  }'''
-
-              content = content.replace(old, new)
-
-              with open("ScanYar-Android/app/build.gradle.kts", "w") as f:
-                  f.write(content)
-              print("Successfully patched!")
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScanYar-APK
+          path: ScanYar-Android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
