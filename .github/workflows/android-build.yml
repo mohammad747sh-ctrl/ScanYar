@@ -24,17 +24,17 @@ jobs:
           
           echo ""
           echo "===== app/build.gradle or build.gradle.kts ====="
-          find . -path "*/app/build.gradle" -exec echo "FILE: {}" \; -exec cat {} \;
-          find . -path "*/app/build.gradle.kts" -exec echo "FILE: {}" \; -exec cat {} \;
+          find . -path "*/app/build.gradle" -exec echo "===== FILE: {} =====" \; -exec cat {} \;
+          find . -path "*/app/build.gradle.kts" -exec echo "===== FILE: {} =====" \; -exec cat {} \;
           
           echo ""
           echo "===== Root build.gradle ====="
-          find . -name "build.gradle" -not -path "*/app/*" -exec echo "FILE: {}" \; -exec cat {} \;
+          find . -name "build.gradle" -not -path "*/app/*" -exec echo "===== FILE: {} =====" \; -exec cat {} \;
           
           echo ""
           echo "===== gradle.properties ====="
-          find . -name "gradle.properties" -exec echo "FILE: {}" \; -exec cat {} \;
+          find . -name "gradle.properties" -exec echo "===== FILE: {} =====" \; -exec cat {} \;
           
           echo ""
           echo "===== settings.gradle ====="
-          find . -name "settings.gradle*" -exec echo "FILE: {}" \; -exec cat {} \;
+          find . -name "settings.gradle*" -exec echo "===== FILE: {} =====" \; -exec cat {} \;
