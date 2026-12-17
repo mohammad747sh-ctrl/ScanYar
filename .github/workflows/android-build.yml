@@ -16,7 +16,7 @@ jobs:
         run: |
           unzip -o ScanYar-CloudBuild-Phone.zip
           echo "---- Structure ----"
-          find . -maxdepth 4 -type d | head -30
+          find . -maxdepth 4 -type d | head -40
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -35,14 +35,13 @@ jobs:
       - name: Find project directory
         id: proj
         run: |
-          # پیدا کردن پوشه اصلی پروژه
           if [ -d "ScanYar-Android" ]; then
             echo "dir=ScanYar-Android" >> $GITHUB_OUTPUT
           else
-            DIR=$(find . -name "gradlew" | head -1 | xargs dirname)
+            DIR=$(find . -name "gradlew" | head -1 | xargs dirname 2>/dev/null || echo ".")
             echo "dir=$DIR" >> $GITHUB_OUTPUT
           fi
-          echo "Project dir: ${{ steps.proj.outputs.dir }}"
+          echo "Using project dir: $(cat $GITHUB_OUTPUT | grep dir)"
 
       - name: Download OCR models
         run: |
@@ -55,26 +54,54 @@ jobs:
             https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata \
             -o "$DIR/app/src/main/assets/tessdata/eng.traineddata"
 
-      - name: Force JVM Target 17 (Fix the error)
+      - name: Create Init Script (Force JVM Target)
+        run: |
+          cat > force-jvm.gradle << 'EOF'
+          allprojects {
+              tasks.withType(JavaCompile).configureEach {
+                  sourceCompatibility = JavaVersion.VERSION_1_8
+                  targetCompatibility = JavaVersion.VERSION_1_8
+              }
+              tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+                  kotlinOptions {
+                      jvmTarget = "1.8"
+                  }
+              }
+          }
+          EOF
+          echo "Init script created:"
+          cat force-jvm.gradle
+
+      - name: Make gradlew executable
+        run: |
+          DIR="${{ steps.proj.outputs.dir }}"
+          cd "$DIR"
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+          fi
+
+      - name: Build APK
         run: |
           DIR="${{ steps.proj.outputs.dir }}"
           cd "$DIR"
           
-          echo "=== Fixing JVM Target ==="
-          
-          # ۱. اضافه کردن به gradle.properties
-          echo "" >> gradle.properties
-          echo "kotlin.jvm.target.validation.mode=warning" >> gradle.properties
-          echo "org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" >> gradle.properties
-          
-          # ۲. اگر app/build.gradle وجود داره، target رو تغییر بده
-          if [ -f "app/build.gradle" ]; then
-            echo "Patching app/build.gradle ..."
-            
-            # حذف تنظیمات قدیمی jvmTarget اگر وجود داشته باشه
-            sed -i '/jvmTarget/d' app/build.gradle || true
-            sed -i '/sourceCompatibility/d' app/build.gradle || true
-            sed -i '/targetCompatibility/d' app/build.gradle || true
-            
-            # اضافه کردن تنظیمات جدید در انتهای فایل
-            cat >> app/build.gradle << 'EOF'
+          # استفاده از init script برای اجبار کردن JVM Target
+          if [ -f gradlew ]; then
+            ./gradlew --no-daemon \
+              --init-script $GITHUB_WORKSPACE/force-jvm.gradle \
+              assembleDebug --stacktrace
+          else
+            gradle --no-daemon \
+              --init-script $GITHUB_WORKSPACE/force-jvm.gradle \
+              assembleDebug --stacktrace
+          fi
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScanYar-APK
+          path: |
+            **/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
