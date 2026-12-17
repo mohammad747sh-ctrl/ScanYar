@@ -27,21 +27,58 @@ jobs:
       - name: Accept licenses
         run: yes | sdkmanager --licenses || true
 
-      - name: Create init script to force JVM 17
+      - name: Fix app/build.gradle.kts (Force JVM 17)
         run: |
-          cat > force-jvm.gradle << 'EOF'
-          allprojects {
-            tasks.withType(JavaCompile).configureEach {
-              sourceCompatibility = JavaVersion.VERSION_17
-              targetCompatibility = JavaVersion.VERSION_17
-            }
-            tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-              kotlinOptions {
-                jvmTarget = "17"
+          cat > ScanYar-Android/app/build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "ir.scanyar.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "ir.scanyar.app"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0.0"
               }
-            }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.15.0")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.activity:activity-ktx:1.10.0")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+              implementation("androidx.camera:camera-core:1.4.1")
+              implementation("androidx.camera:camera-camera2:1.4.1")
+              implementation("androidx.camera:camera-lifecycle:1.4.1")
+              implementation("androidx.camera:camera-view:1.4.1")
+              implementation("com.rmtheis:tess-two:9.1.0")
           }
           EOF
+
+          echo "===== Fixed build.gradle.kts ====="
+          cat ScanYar-Android/app/build.gradle.kts
 
       - name: Download OCR models
         run: |
@@ -53,7 +90,7 @@ jobs:
         run: |
           cd ScanYar-Android
           chmod +x gradlew
-          ./gradlew --init-script $GITHUB_WORKSPACE/force-jvm.gradle assembleDebug --stacktrace
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
