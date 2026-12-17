@@ -1,0 +1,37 @@
+name: Build ScanYar APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract project
+        run: unzip -o ScanYar-CloudBuild-Phone.zip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Download OCR models
+        run: |
+          cd ScanYar-Android
+          mkdir -p app/src/main/assets/tessdata
+          curl -fL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata -o app/src/main/assets/tessdata/fas.traineddata
+          curl -fL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata -o app/src/main/assets/tessdata/eng.traineddata
+
+      - name: Build APK
+        run: cd ScanYar-Android && gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScanYar-APK
+          path: ScanYar-Android/app/build/outputs/apk/debug/app-debug.apk
